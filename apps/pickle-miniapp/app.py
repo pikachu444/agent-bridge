@@ -716,6 +716,13 @@ def api_messages():
     return jsonify(payload)
 
 
+def _truncate_utf8(text, max_bytes):
+    """UTF-8 바이트 기준으로 자른다(문자 중간에서 끊기지 않게)."""
+    data = text.encode("utf-8")
+    if len(data) <= max_bytes:
+        return text, False
+    return data[:max_bytes].decode("utf-8", "ignore"), True
+
 @app.get("/api/message")
 def api_message():
     """글 1건의 전체 상세(raw 포함) — '원문'을 누를 때 지연 로딩."""
@@ -730,9 +737,17 @@ def api_message():
     if not messages:
         return jsonify(ok=False, error="그런 글이 없습니다: %s" % name), 404
     msg = messages[0]
-    if len(msg["raw"].encode("utf-8")) > MAX_RAW_BYTES:
-        msg["raw"] = msg["raw"][:MAX_RAW_BYTES] + "\n\n… (원문이 길어 일부만 표시)"
+    raw, cut = _truncate_utf8(msg["raw"], MAX_RAW_BYTES)
+    if cut:
+        msg["raw"] = raw + "\n\n… (원문이 길어 일부만 표시)"
         msg["raw_truncated"] = True
+    # 앱이 받는 본문 한도(192KB)에 닿지 않게 본문을 더 줄인다
+    base = _json_size({"ok": True, "message": dict(msg, body="")})
+    room_for = MAX_RESPONSE_BYTES - base - 200
+    if len(msg["body"].encode("utf-8")) > room_for:
+        body, cut_body = _truncate_utf8(msg["body"], max(2000, room_for))
+        msg["body"] = body.rstrip() + "\n\n… (본문이 길어 일부만 표시)"
+        msg["body_truncated"] = True
     return jsonify(ok=True, message=msg)
 
 
