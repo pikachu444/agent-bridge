@@ -7,7 +7,9 @@ room/ 디렉터리를 두고 있는 서버에 SSH로 붙어 room/*.md 원본을 
 from __future__ import annotations
 
 import base64
+import bisect
 import datetime
+import hashlib
 import json
 import mimetypes
 import os
@@ -111,6 +113,12 @@ RUN_TIMEOUT = 2.5
 MAX_INLINE_BYTES = 140000    # base64 인코딩 시 192KB 상한 안쪽
 MAX_RESPONSE_BYTES = 180000  # /api/load 응답 상한(192KB) 여유
 MAX_BODY_CHARS = 20000
+
+LIST_LIMIT_DEFAULT = 20      # 처음 보여 줄 글 수
+LIST_LIMIT_MAX = 100
+TARGET_BYTES = 48 * 1024     # 목록 응답 목표(앱 initialData 64KB 안쪽 여유)
+HARD_CAP_BYTES = 64 * 1024   # 절대 상한 — 앱이 첫 화면으로 받아 주는 크기
+MAX_RAW_BYTES = 150000       # api/message 가 돌려주는 원문 상한
 
 KST = datetime.timezone(datetime.timedelta(hours=9))
 
@@ -416,17 +424,101 @@ def parse_message(filename, text):
 
 
 # ---------------------------------------------------------------- 읽기
+#
+# room/ 파일명이 YYYYMMDD-HHMM- 로 시작하므로 이름 사전순 = 시간순이다.
+# 그래서 목록(ls)만 먼저 받고, 화면에 필요한 파일만 골라 읽는다.
 
-def read_script():
+NAME_ARG_RE = re.compile(r"^[A-Za-z0-9._-]+\.md$")
+
+
+def _arg_int(name, default, low=1, high=LIST_LIMIT_MAX):
+    try:
+        value = int(request.args.get(name, ""))
+    except (TypeError, ValueError):
+        return default
+    return max(low, min(high, value))
+
+
+def _json_size(obj):
+    return len(json.dumps(obj, ensure_ascii=False).encode("utf-8"))
+
+
+def names_sig(names):
+    return hashlib.md5("\n".join(names).encode("utf-8")).hexdigest()[:16]
+
+
+def names_script():
+    """room/ 의 md 파일명만. 내용은 읽지 않는다."""
+    return (
+        "export LC_ALL=C\n"
+        "cd %s || exit 9\n"
+        "ls -1 -- *.md 2>/dev/null\n"
+        "exit 0\n"
+    ) % _remote_path(ROOM_DIR)
+
+
+def list_names(remote):
+    out, err, code = remote.run(names_script())
+    if code != 0:
+        raise BridgeError(
+            "room/ 목록을 읽지 못했습니다 (exit %s): %s" % (code, (err or out).strip()[:300])
+        )
+    return sorted({line.strip() for line in out.splitlines() if line.strip().endswith(".md")})
+
+
+def pick_command(mode, since, before, limit):
+    """서버 쪽에서 고를 파일 범위. 파일명 사전순 = 시간순."""
+    if mode == "since":
+        return "awk -v s=" + shlex.quote(since) + " '$0 > s'"
+    if mode == "before":
+        return "awk -v b=" + shlex.quote(before) + " '$0 < b' | tail -n " + str(int(limit))
+    return "tail -n " + str(int(limit))
+
+
+def fetch_script(mode="latest", since="", before="", limit=LIST_LIMIT_DEFAULT):
+    """한 번의 SSH 명령으로 ① 전체 파일명 ② 고른 파일의 내용(base64)을 같이 받는다."""
+    listing = "ls -1 -- *.md 2>/dev/null"
+    return (
+        "export LC_ALL=C\n"
+        "cd " + _remote_path(ROOM_DIR) + " || exit 9\n"
+        "printf '@@@NAMES\\n'\n"
+        + listing + "\n"
+        "printf '@@@FILES\\n'\n"
+        + listing + " | " + pick_command(mode, since, before, limit) + " | while IFS= read -r f; do\n"
+        "  [ -f \"$f\" ] || continue\n"
+        "  printf '@@@FILE %s\\n' \"$f\"\n"
+        "  base64 -w0 -- \"$f\"\n"
+        "  printf '\\n'\n"
+        "done\n"
+        "exit 0\n"
+    )
+
+
+def fetch_room(remote, mode="latest", since="", before="", limit=LIST_LIMIT_DEFAULT):
+    """파일명 목록과 고른 파일들을 한 번에 받아 돌려준다."""
+    out, err, code = remote.run(fetch_script(mode, since, before, limit))
+    if code != 0:
+        raise BridgeError("room/ 읽기 실패 (exit %s): %s" % (code, (err or out).strip()[:300]))
+    names_part, _, files_part = out.partition("@@@FILES")
+    names = sorted({line.strip() for line in names_part.splitlines() if line.strip().endswith(".md")})
+    found = dict(_decode_files(files_part))
+    messages = [parse_message(name, text) for name, text in found.items()]
+    messages.sort(key=lambda m: m["filename"])
+    return names, messages
+
+
+def read_script(names):
+    quoted = " ".join(shlex.quote(n) for n in names)
     return (
         "cd %s || exit 9\n"
-        "for f in *.md; do\n"
+        "for f in %s; do\n"
         "  [ -f \"$f\" ] || continue\n"
         "  printf '@@@FILE %%s\\n' \"$f\"\n"
         "  base64 -w0 -- \"$f\"\n"
         "  printf '\\n'\n"
-        "done\n" % _remote_path(ROOM_DIR)
-    )
+        "done\n"
+        "exit 0\n"
+    ) % (_remote_path(ROOM_DIR), quoted)
 
 
 def _decode_files(output):
@@ -448,108 +540,323 @@ def _decode_files(output):
     return decoded
 
 
-def load_messages():
-    with Remote() as remote:
-        out, err, code = remote.run(read_script())
+def read_messages(remote, names):
+    """이름 목록에 든 파일만 한 번에 읽어 파싱한다. 오름차순으로 돌려준다."""
+    if not names:
+        return []
+    out, err, code = remote.run(read_script(names))
     if code != 0:
         raise BridgeError("room/ 읽기 실패 (exit %s): %s" % (code, (err or out).strip()[:300]))
-    messages = [parse_message(name, text) for name, text in _decode_files(out)]
+    found = dict(_decode_files(out))
+    messages = []
+    for name in names:
+        text = found.get(name)
+        if text is None:
+            continue
+        messages.append(parse_message(name, text))
     messages.sort(key=lambda m: (m["time"] or "", m["filename"]))
     return messages
 
 
-def build_payload():
-    messages = load_messages()
-    participants = {}
+def participants_from_names(names):
+    """파일명만으로 참여자별 마지막 글 시각을 만든다(내용 안 읽고 전체 참여자 파악)."""
+    people = {}
+    for name in names:
+        match = NAME_RE.match(name)
+        sender = re.sub(r"[^a-z_]", "", match.group(1).lower()) if match else ""
+        stamp = _time_from_filename(name)
+        if sender and stamp and stamp > people.get(sender, ""):
+            people[sender] = stamp
+    return people
+
+
+def _brief(msg):
+    """목록용: 원문(raw)은 빼고, 필요하면 api/message 로 받게 표시만 남긴다."""
+    brief = dict(msg)
+    raw = brief.pop("raw", "") or ""
+    brief["has_raw"] = bool(raw)
+    return brief
+
+
+def list_payload(names, messages, limit, has_more, latest_hint="", oldest_hint=""):
+    people = participants_from_names(names)
     for msg in messages:
-        sender = msg["from"]
-        if msg["time"] and msg["time"] > participants.get(sender, ""):
-            participants[sender] = msg["time"]
+        sender, stamp = msg["from"], msg["time"]
+        if stamp and stamp > people.get(sender, ""):
+            people[sender] = stamp
     payload = {
         "ok": True,
-        "count": len(messages),
-        "total": len(messages),
-        "omitted": 0,
-        "messages": messages,
-        "participants": participants,
+        "messages": [_brief(m) for m in messages],
+        "participants": people,
         "static_base": STATIC_BASE,
+        "total": len(names),
+        "limit": limit,
+        "names_sig": names_sig(names),
     }
-    return _fit_payload(payload)
-
-
-def _payload_size(payload):
-    return len(json.dumps(payload, ensure_ascii=False).encode("utf-8"))
-
-
-def _fit_payload(payload):
-    """응답 192KB 상한. 최근 글을 원형대로 두고 오래된 글부터 덜어 낸다."""
-    if _payload_size(payload) <= MAX_RESPONSE_BYTES:
-        return payload
-    messages = payload["messages"]
-    total = len(messages)
-    # messages 를 뺀 나머지 크기
-    base = dict(payload)
-    base["messages"] = []
-    budget = MAX_RESPONSE_BYTES - _payload_size(base) - 200
-
-    kept, used = [], 0
-    for msg in reversed(messages):  # 최신부터 채운다
-        size = len(json.dumps(msg, ensure_ascii=False).encode("utf-8"))
-        if used + size > budget and kept:
-            break
-        if used + size > budget:
-            # 글 하나가 예산보다 큰 경우: 본문만 잘라 담는다
-            msg = dict(msg)
-            over = used + size - budget
-            keep_chars = max(400, len(msg.get("body", "")) - over)
-            msg["body"] = msg.get("body", "")[:keep_chars].rstrip() + "\n\n… (응답 크기 제한으로 본문 일부 생략)"
-            msg["body_truncated"] = True
-            msg["raw"] = ""
-            msg["raw_dropped"] = True
-            size = len(json.dumps(msg, ensure_ascii=False).encode("utf-8"))
-        kept.append(msg)
-        used += size
-    kept.reverse()
-    payload["messages"] = kept
-    payload["omitted"] = total - len(kept)
-    payload["count"] = len(kept)
-
-    # 안전판: 그래도 넘으면 오래된 글부터 raw → 통째로 뺀다
-    for msg in payload["messages"]:
-        if _payload_size(payload) <= MAX_RESPONSE_BYTES:
-            return payload
-        if msg.get("raw"):
-            msg["raw"] = ""
-            msg["raw_dropped"] = True
-    while len(payload["messages"]) > 1 and _payload_size(payload) > MAX_RESPONSE_BYTES:
-        payload["messages"].pop(0)
-        payload["omitted"] += 1
-        payload["count"] = len(payload["messages"])
+    _fit_list(payload, names, has_more, latest_hint, oldest_hint)
     return payload
+
+
+BODY_CUT_MARK = "\n\n… (응답 크기 제한으로 본문 일부 생략 · 원문에서 전체 보기)"
+
+
+def _shrink_body(payload, msg, limit_bytes):
+    """글 하나의 본문을 limit_bytes 안쪽으로 자른다(원문은 api/message 로 다시 받는다)."""
+    body = msg.get("body") or ""
+    if not body:
+        return
+    base = _json_size(payload) - len(json.dumps(msg, ensure_ascii=False).encode("utf-8"))
+    budget = max(600, limit_bytes - base - 120)
+
+    def fits(length):
+        probe = dict(msg)
+        probe["body"] = body[:length].rstrip() + BODY_CUT_MARK
+        probe["body_truncated"] = True
+        return len(json.dumps(probe, ensure_ascii=False).encode("utf-8")) <= budget
+
+    if fits(len(body)):
+        return
+    lo, hi, best = 0, len(body), 0
+    while lo <= hi:
+        mid = (lo + hi) // 2
+        if fits(mid):
+            best = mid
+            lo = mid + 1
+        else:
+            hi = mid - 1
+    msg["body"] = body[:best].rstrip() + BODY_CUT_MARK
+    msg["body_truncated"] = True
+
+
+def _fit_list(payload, names, has_more, latest_hint="", oldest_hint=""):
+    """목록 응답을 48KB 목표·64KB 상한 안으로 줄이고, 메타를 다시 계산한다."""
+    msgs = payload["messages"]
+    while len(msgs) > 1 and _json_size(payload) > TARGET_BYTES:
+        msgs.pop(0)
+        has_more = True
+    # 한 건만 남았는데도 목표를 넘으면 본문을 자른다(원문은 api/message 로).
+    if msgs and _json_size(payload) > TARGET_BYTES:
+        _shrink_body(payload, msgs[0], TARGET_BYTES)
+    while msgs and _json_size(payload) > HARD_CAP_BYTES:
+        msgs.pop(0)
+        has_more = True
+    if msgs and _json_size(payload) > HARD_CAP_BYTES:
+        _shrink_body(payload, msgs[0], HARD_CAP_BYTES - 200)
+
+    kept = payload["messages"]
+    payload["count"] = len(kept)
+    oldest = kept[0]["filename"] if kept else (oldest_hint or "")
+    latest = kept[-1]["filename"] if kept else (latest_hint or "")
+    payload["oldest"] = oldest
+    payload["latest"] = latest
+    if kept and names:
+        has_more = has_more or bisect.bisect_left(names, oldest) > 0
+    payload["has_more"] = bool(has_more)
 
 
 @app.get("/api/load")
 def api_load():
+    """첫 화면: 최신 limit개, 원문 제외."""
+    limit = _arg_int("limit", LIST_LIMIT_DEFAULT)
     try:
-        return jsonify(build_payload())
+        with Remote() as remote:
+            names, messages = fetch_room(remote, "latest", limit=limit)
     except BridgeError as exc:
         return jsonify(ok=False, error=str(exc)), 502
+    payload = list_payload(
+        names,
+        messages,
+        limit,
+        False,
+        latest_hint=names[-1] if names else "",
+        oldest_hint=messages[0]["filename"] if messages else "",
+    )
+    payload["kind"] = "latest"
+    return jsonify(payload)
 
 
 @app.get("/api/messages")
 def api_messages():
+    """?before= 위로 스크롤 · ?since= 증분 폴링 · 없으면 최신 limit개."""
+    since = (request.args.get("since") or "").strip()
+    before = (request.args.get("before") or "").strip()
+    limit = _arg_int("limit", LIST_LIMIT_DEFAULT)
+    gap = False
     try:
-        payload = build_payload()
+        with Remote() as remote:
+            if since:
+                names, messages = fetch_room(remote, "since", since=since)
+                kind = "since"
+                if len(messages) > LIST_LIMIT_MAX:
+                    messages = messages[-LIST_LIMIT_MAX:]
+                    gap = True
+                latest_hint = names[-1] if names else ""
+                oldest_hint = messages[0]["filename"] if messages else ""
+            elif before:
+                names, messages = fetch_room(remote, "before", before=before, limit=limit)
+                kind = "before"
+                idx = bisect.bisect_left(names, before)
+                latest_hint = names[idx - 1] if idx > 0 else ""
+                oldest_hint = messages[0]["filename"] if messages else ""
+            else:
+                names, messages = fetch_room(remote, "latest", limit=limit)
+                kind = "latest"
+                latest_hint = names[-1] if names else ""
+                oldest_hint = messages[0]["filename"] if messages else ""
+    except BridgeError as exc:
+        return jsonify(ok=False, error=str(exc)), 502
+    payload = list_payload(
+        names, messages, limit, False, latest_hint=latest_hint, oldest_hint=oldest_hint
+    )
+    payload["kind"] = kind
+    if kind == "since":
+        payload["has_more"] = False
+    if gap:
+        payload["gap"] = True
+    return jsonify(payload)
+
+
+@app.get("/api/message")
+def api_message():
+    """글 1건의 전체 상세(raw 포함) — '원문'을 누를 때 지연 로딩."""
+    name = (request.args.get("name") or "").strip()
+    if not NAME_ARG_RE.match(name) or ".." in name:
+        return jsonify(ok=False, error="name은 room/ 글 파일명이어야 합니다."), 400
+    try:
+        with Remote() as remote:
+            messages = read_messages(remote, [name])
+    except BridgeError as exc:
+        return jsonify(ok=False, error=str(exc)), 502
+    if not messages:
+        return jsonify(ok=False, error="그런 글이 없습니다: %s" % name), 404
+    msg = messages[0]
+    if len(msg["raw"].encode("utf-8")) > MAX_RAW_BYTES:
+        msg["raw"] = msg["raw"][:MAX_RAW_BYTES] + "\n\n… (원문이 길어 일부만 표시)"
+        msg["raw_truncated"] = True
+    return jsonify(ok=True, message=msg)
+
+
+@app.get("/api/head")
+def api_head():
+    """가벼운 메타만(파일명 목록). 삭제·이름 변경 감지용."""
+    try:
+        with Remote() as remote:
+            names = list_names(remote)
     except BridgeError as exc:
         return jsonify(ok=False, error=str(exc)), 502
     return jsonify(
         ok=True,
-        count=payload["count"],
-        total=payload["total"],
-        omitted=payload.get("omitted", 0),
-        messages=payload["messages"],
-        participants=payload["participants"],
-        static_base=payload["static_base"],
+        total=len(names),
+        latest=names[-1] if names else "",
+        oldest=names[0] if names else "",
+        names_sig=names_sig(names),
+        participants=participants_from_names(names),
+        static_base=STATIC_BASE,
+    )
+
+
+def index_script():
+    """모든 글의 frontmatter만 + 첨부 파일 크기. 본문은 읽지 않는다."""
+    return (
+        "cd " + _remote_path(ROOM_DIR) + " || exit 9\n"
+        "for f in *.md; do\n"
+        '  [ -f "$f" ] || continue\n'
+        "  printf '@@@FILE %s\\n' \"$f\"\n"
+        "  awk 'NR==1{ if ($0 !~ /^---/) exit; next } /^---/{ exit } { print }' \"$f\"\n"
+        "done\n"
+        "printf '@@@ATTACH\\n'\n"
+        "find " + _remote_path(ATT_DIR) + " -type f -printf '%s\\t%P\\n' 2>/dev/null || true\n"
+        "exit 0\n"
+    )
+
+
+def _decode_index(output):
+    blocks, attach_lines, bucket = [], [], None
+    for line in output.splitlines():
+        if line.startswith("@@@FILE "):
+            bucket = [line[8:].strip(), []]
+            blocks.append(bucket)
+            continue
+        if line.strip() == "@@@ATTACH":
+            bucket = None
+            continue
+        if bucket is not None:
+            bucket[1].append(line)
+        else:
+            attach_lines.append(line)
+    return blocks, attach_lines
+
+
+@app.get("/api/index")
+def api_index():
+    """시트의 참여자 상태·상태별 개수·첨부 목록. frontmatter만 훑어 만든다."""
+    try:
+        with Remote() as remote:
+            out, err, code = remote.run(index_script())
+    except BridgeError as exc:
+        return jsonify(ok=False, error=str(exc)), 502
+    if code != 0:
+        return jsonify(ok=False, error="room/ 색인 실패: %s" % (err or out).strip()[:300]), 502
+    blocks, attach_lines = _decode_index(out)
+
+    status_counts = {}
+    last_status = {}
+    need_me = 0
+    refs = {}
+    for name, lines in blocks:
+        meta, _body = parse_frontmatter("---\n" + "\n".join(lines) + "\n---\n")
+        sender = re.sub(r"[^a-z_]", "", str(meta.get("from") or "").strip().lower())
+        if not sender:
+            match = NAME_RE.match(name)
+            sender = match.group(1).lower() if match else "unknown"
+        stamp = str(meta.get("time") or "").strip() or _time_from_filename(name)
+        status = str(meta.get("status") or "").strip().lower() or "notice"
+        mentions = [m.lstrip("@").strip().lower() for m in _as_list(meta.get("mentions"))]
+        to = str(meta.get("to") or "").strip().lower()
+        if "user" in mentions or to == "user":
+            need_me += 1
+        status_counts[status] = status_counts.get(status, 0) + 1
+        last_status[sender] = status
+        for rel in _as_list(meta.get("attachments")):
+            rel = rel.strip().lstrip("./")
+            if rel and ".." not in rel and rel not in refs:
+                refs[rel] = {"filename": name, "from": sender, "time": stamp, "status": status}
+
+    sizes = {}
+    for line in attach_lines:
+        if "\t" not in line:
+            continue
+        size_text, rel = line.split("\t", 1)
+        rel = rel.strip()
+        if not rel:
+            continue
+        try:
+            sizes[rel] = int(size_text.strip())
+        except ValueError:
+            sizes[rel] = 0
+
+    attachments = []
+    for rel, info in refs.items():
+        item = {"path": rel, "size": sizes.get(rel, 0), "referenced": True}
+        item.update(info)
+        attachments.append(item)
+    for rel, size in sizes.items():
+        if rel not in refs:
+            attachments.append(
+                {"path": rel, "size": size, "referenced": False, "filename": "", "from": "", "time": "", "status": ""}
+            )
+    attachments.sort(key=lambda a: ((a.get("time") or ""), a.get("path") or ""), reverse=True)
+
+    return jsonify(
+        ok=True,
+        total=len(blocks),
+        names_sig=names_sig([b[0] for b in blocks]),
+        participants=participants_from_names([b[0] for b in blocks]),
+        status_counts=status_counts,
+        last_status=last_status,
+        need_me=need_me,
+        attachments=attachments,
+        static_base=STATIC_BASE,
     )
 
 
