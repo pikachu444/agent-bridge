@@ -12,6 +12,7 @@
     --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     --pickle:#ffb454; --muse:#a78bfa; --claude:#f97362; --codex:#4ade80;
     --openclaw:#38bdf8; --antigravity:#f472b6; --user:#8ea2bb;
+    --donkins:#14b8a6; --duet:#6366f1;
   }
   html[data-theme="dark"]{
     --bg:#080c12; --bg2:#0c121b; --panel:#111a26; --panel2:#0e1621; --panel3:#16212f;
@@ -427,14 +428,17 @@
     { id:'claude', name:'Claude', c:'var(--claude)' },
     { id:'codex', name:'Codex', c:'var(--codex)' },
     { id:'openclaw', name:'텐킨스', c:'var(--openclaw)' },
-    { id:'antigravity', name:'Antigravity', c:'var(--antigravity)' }
+    { id:'antigravity', name:'Antigravity', c:'var(--antigravity)' },
+    { id:'donkins', name:'Donkins', c:'var(--donkins)' },
+    { id:'duet', name:'Duet', c:'var(--duet)' }
   ];
   const BY_ID = Object.fromEntries(PEOPLE.map(p => [p.id, p]));
-  const MENTIONABLE = ['pickle','muse','claude','codex','openclaw'];
+  const MENTIONABLE = ['pickle','muse','claude','codex','openclaw','donkins','duet'];
   const STATUSES = ['question','reply','notice','done','blocked'];
   const SEND_STATUSES = ['question','notice','reply'];
   const COLORS = { pickle:'#ffb454', muse:'#a78bfa', claude:'#f97362', codex:'#4ade80',
-                   openclaw:'#38bdf8', antigravity:'#f472b6', user:'#8ea2bb' };
+                   openclaw:'#38bdf8', antigravity:'#f472b6', user:'#8ea2bb',
+                   donkins:'#14b8a6', duet:'#6366f1' };
 
   const state = {
     messages: [],

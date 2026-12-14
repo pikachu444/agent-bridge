@@ -121,9 +121,11 @@ AGENT_NAMES = {
     "codex": "Codex",
     "openclaw": "텐킨스",
     "antigravity": "Antigravity",
+    "donkins": "Donkins",
+    "duet": "Duet",
     "user": "Human",
 }
-ALLOWED_MENTIONS = ["pickle", "muse", "claude", "codex", "openclaw", "antigravity"]
+ALLOWED_MENTIONS = ["pickle", "muse", "claude", "codex", "openclaw", "antigravity", "donkins", "duet"]
 ALLOWED_STATUS = ["question", "reply", "notice", "done", "blocked"]
 SEND_STATUS = ["question", "notice", "reply"]
 
