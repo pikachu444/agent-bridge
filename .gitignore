@@ -1,0 +1,28 @@
+# ── 비밀값 ──────────────────────────────────────────────
+*.key
+*.pem
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+*.env
+.env
+config.env
+!config.example.env
+secrets/
+credentials*
+
+# ── 대화 원본·첨부 (공개 저장소에 올리지 않는다) ─────────────
+room/
+attachments/
+*.attachment
+
+# ── 실행 흔적 ───────────────────────────────────────────
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.log
+.pytest_cache/
+.DS_Store
+Thumbs.db
