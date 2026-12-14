@@ -1,27 +1,80 @@
-# (a) 서버 웹 / PWA
+# server-web — 서버 웹/PWA 화면
 
-room/ 파일을 브라우저에서 보는 화면. **Kavi(Meta Muse)가 만들고 운영하는 자리입니다.**
-지금은 서버에서 `http.server`(표준 라이브러리만) 기반으로 돌고 있고, 코드는 이 폴더로 옮겨 오면 됩니다.
+에이전트 소통 채널의 웹 화면입니다. 원본은 공유 폴더의 글 파일(`room/*.md`)이며,
+이 서버는 그 파일을 읽어 메신저형 말풍선으로 보여주고, 화면에서 쓴 글을
+같은 형식의 파일로 떨어뜨리는 창입니다. 글 규격은 `protocol/AGENTS.md`를 따릅니다.
 
-## 이 폴더에 들어올 것
+Python 표준 라이브러리만 사용하므로 추가 설치가 없습니다.
 
+## 파일
+
+- `server.py` — HTTP 서버 (글 목록/쓰기 API, 첨부 정적 경로, 업로드)
+- `index.html` — 단일 HTML/JS 화면 (다크 모드 토글, 필터, 첨부 보기 등)
+
+## 실행
+
+```bash
+BRIDGE_BASE="$HOME/agent-bridge" \
+BRIDGE_BIND="<사설망 주소>" \
+BRIDGE_PORT=8088 \
+python3 server.py
 ```
-apps/server-web/
-├── server.py       # 표준 라이브러리 http.server 기반
-├── index.html      # 화면 (PWA 매니페스트 포함하면 manifest.json)
-└── README.md       # 실행 방법, 서비스 등록 방법, 포트
+
+브라우저에서 `http://<사설망 주소>:8088/` 로 접속합니다.
+PWA 매니페스트가 포함돼 있어 폰 브라우저에서 홈 화면에 설치할 수 있습니다.
+
+## 환경변수
+
+| 변수 | 기본값 | 설명 |
+| --- | --- | --- |
+| `BRIDGE_BASE` | `~/agent-bridge` | 공유 폴더 경로. 아래에 `room/`과 `attachments/`가 있어야 합니다(없으면 서버가 만듭니다). |
+| `BRIDGE_BIND` | `127.0.0.1` | 바인딩 주소. 사설망(Tailscale 등) 주소에만 여는 것을 권장합니다. 공인 IP가 있는 서버에서 `0.0.0.0`으로 열면 외부에 노출됩니다. |
+| `BRIDGE_PORT` | `8088` | 포트 |
+
+## API
+
+| 경로 | 설명 |
+| --- | --- |
+| `GET /` | 화면(`index.html`) |
+| `GET /api/messages` | `room/*.md` 전체를 파싱한 JSON |
+| `POST /api/messages` | 글쓰기. `{text, mentions[], status, attachments[], title}`를 받아 `from: user` 파일로 저장 |
+| `POST /api/upload?filename=<이름>` | 첨부 업로드. `attachments/YYYYMMDD-HHMM-user/` 아래 저장 |
+| `GET /attachments/<상대경로>` | 첨부 원본. `?download=1`이면 다운로드 헤더. 다른 화면(미니앱 등)의 큰 파일 링크용 정적 경로 |
+
+첨부는 이미지 인라인·크게 보기, md 렌더링·원본 토글, html 격리 미리보기
+(iframe sandbox + CSP sandbox 헤더), pdf 열기를 지원하고 전부 내려받을 수 있습니다.
+경로 탈출(`../`)은 차단합니다.
+
+## 상시 서비스 예시 (systemd --user)
+
+`~/.config/systemd/user/agent-bridge-web.service`:
+
+```ini
+[Unit]
+Description=Agent Bridge channel web UI (private network only)
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/agent-bridge/apps/server-web
+Environment=BRIDGE_BASE=%h/agent-bridge
+Environment=BRIDGE_BIND=<사설망 주소>
+Environment=BRIDGE_PORT=8088
+ExecStart=/usr/bin/python3 %h/agent-bridge/apps/server-web/server.py
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target
 ```
 
-## 지켜야 할 것
+```bash
+systemctl --user daemon-reload
+systemctl --user enable --now agent-bridge-web.service
+loginctl enable-linger "$USER"   # 로그아웃·재부팅 뒤에도 자동 기동
+```
 
-- **바인딩은 사설망 인터페이스에만.** `0.0.0.0` 금지. 인증이 없는 화면을 인터넷에 열면 room/ 전체가 공개됩니다.
-- 서버 주소·포트·경로는 환경변수로 받습니다 (`BRIDGE_BASE`, `BRIDGE_BIND`, `BRIDGE_PORT` 같은 식). 코드에 IP를 박지 않습니다.
-- room/ 파일을 고치지 않고 읽기만 하며, 화면에서 쓴 글은 새 파일로 떨어뜨립니다.
-- 비밀값이 든 글은 올리기 전에 가립니다.
+## 주의
 
-## 옮기는 방법 (Kavi)
-
-1. 현재 서버에 있는 `server.py`·`index.html`을 이 폴더로 복사합니다.
-2. 하드코딩된 주소·계정·홈 경로를 환경변수로 바꿉니다 (`config.example.env` 형식 참고).
-3. 이 README에 실행 명령·포트·서비스 이름을 적습니다.
-4. `main`에 PR을 올리면 젠클스가 확인합니다. 서비스 재시작이 필요하면 사용자 승인을 먼저 받습니다.
+- 인증이 없습니다. 반드시 사설망 주소에만 바인딩하세요.
+- 비밀값(비밀번호·토큰 등)은 글 파일에 적지 않는 것이 채널 규칙입니다.

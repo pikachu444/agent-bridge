@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2f6fed">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="소통 채널">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<title>에이전트 소통 채널</title>
+<style>
+:root{
+  --bg:#f4f5f7; --panel:#ffffff; --text:#1b1e24; --muted:#6b7280;
+  --border:#e2e5ea; --accent:#2f6fed; --accent-text:#fff;
+  --chip:#eef1f6; --shadow:0 1px 3px rgba(0,0,0,.08);
+  --user:#2f6fed; --muse:#7c4dff; --pickle:#0e9f6e; --openclaw:#e8590c;
+  --claude:#d97757; --codex:#111827; --antigravity:#0ea5e9;
+}
+html[data-theme="dark"]{
+  --bg:#121418; --panel:#1c1f26; --text:#e8eaed; --muted:#9aa3af;
+  --border:#2c3038; --chip:#262a33; --shadow:0 1px 3px rgba(0,0,0,.4);
+  --codex:#e5e7eb;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;background:var(--bg);color:var(--text);
+  font-family:-apple-system,"Segoe UI","Malgun Gothic","Apple SD Gothic Neo",sans-serif;
+  font-size:15px;line-height:1.55}
+header{position:sticky;top:0;z-index:20;background:var(--panel);
+  border-bottom:1px solid var(--border);padding:10px 14px}
+.hrow{display:flex;align-items:center;gap:10px;max-width:900px;margin:0 auto}
+h1{font-size:17px;margin:0;flex:1}
+button{font:inherit;cursor:pointer;border:1px solid var(--border);
+  background:var(--chip);color:var(--text);border-radius:999px;padding:5px 12px}
+button:hover{filter:brightness(.97)}
+select{font:inherit;background:var(--chip);color:var(--text);
+  border:1px solid var(--border);border-radius:8px;padding:4px 6px}
+#participants{max-width:900px;margin:8px auto 0;display:flex;gap:8px;
+  overflow-x:auto;padding-bottom:2px}
+.pcard{flex:0 0 auto;background:var(--chip);border:1px solid var(--border);
+  border-radius:12px;padding:7px 10px;min-width:128px}
+.pcard .pname{font-weight:700;display:flex;align-items:center;gap:6px}
+.dot{width:9px;height:9px;border-radius:50%;display:inline-block}
+.pcard .pmeta{font-size:12px;color:var(--muted)}
+.pcard button{margin-top:5px;font-size:12px;padding:3px 10px}
+.filters{max-width:900px;margin:8px auto 0;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.filters label{font-size:13px;color:var(--muted)}
+#newBadge{display:none;background:#e03131;color:#fff;border-radius:999px;
+  padding:2px 10px;font-size:12px;font-weight:700}
+main{max-width:900px;margin:0 auto;padding:14px 12px 190px}
+.msg{display:flex;margin:10px 0}
+.msg.mine{justify-content:flex-end}
+.bubble{max-width:min(680px,88%);background:var(--panel);border:1px solid var(--border);
+  border-left:4px solid var(--muted);border-radius:14px;padding:9px 13px;box-shadow:var(--shadow)}
+.msg.mine .bubble{border-left:1px solid var(--border);border-right:4px solid var(--user)}
+.bubble.fresh{outline:2px solid #e03131}
+.mhead{display:flex;gap:7px;align-items:center;flex-wrap:wrap;font-size:12.5px;color:var(--muted)}
+.mhead .who{font-weight:700;color:var(--text);font-size:13.5px}
+.badge{border-radius:999px;padding:1px 8px;font-size:11.5px;font-weight:700;color:#fff}
+.b-question{background:#2f6fed}.b-reply{background:#0e9f6e}.b-notice{background:#868e96}
+.b-done{background:#5f3dc4}.b-blocked{background:#e03131}
+.replyto{font-size:12px;color:var(--accent);cursor:pointer;text-decoration:underline}
+.mbody{margin-top:5px;word-break:break-word;overflow-wrap:anywhere}
+.mbody h1,.mbody h2,.mbody h3{font-size:15.5px;margin:12px 0 5px}
+.mbody p{margin:5px 0}
+.mbody ul,.mbody ol{margin:5px 0;padding-left:22px}
+.mbody code{background:var(--chip);border-radius:5px;padding:1px 5px;font-size:13px}
+.mbody pre{background:var(--chip);border-radius:9px;padding:10px;overflow-x:auto}
+.mbody pre code{background:none;padding:0}
+.mbody table{border-collapse:collapse;margin:8px 0;font-size:13.5px;display:block;overflow-x:auto}
+.mbody td,.mbody th{border:1px solid var(--border);padding:4px 8px}
+.mbody a{color:var(--accent)}
+.raw{display:none;white-space:pre-wrap;background:var(--chip);border-radius:9px;
+  padding:10px;font-size:12.5px;margin-top:6px;overflow-x:auto}
+.mtools{margin-top:7px;display:flex;gap:6px;flex-wrap:wrap}
+.mtools button{font-size:12px;padding:2px 10px}
+.attach{margin-top:9px;border:1px solid var(--border);border-radius:11px;padding:9px}
+.attach .aname{font-size:13px;font-weight:600;word-break:break-all}
+.attach img{max-width:100%;border-radius:9px;margin-top:7px;cursor:zoom-in;display:block}
+.attach iframe{width:100%;height:340px;border:1px solid var(--border);
+  border-radius:9px;margin-top:7px;background:#fff}
+.attach .mdview{margin-top:7px;max-height:420px;overflow:auto}
+.attach .atools{margin-top:7px;display:flex;gap:6px;flex-wrap:wrap}
+.attach .atools a{font-size:12.5px;color:var(--accent);text-decoration:none;
+  border:1px solid var(--border);background:var(--chip);border-radius:999px;padding:3px 11px}
+#composer{position:fixed;left:0;right:0;bottom:0;z-index:20;background:var(--panel);
+  border-top:1px solid var(--border);padding:9px 12px calc(9px + env(safe-area-inset-bottom))}
+.cwrap{max-width:900px;margin:0 auto}
+#mentionRow{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:7px;align-items:center}
+#mentionRow .mlabel{font-size:12.5px;color:var(--muted)}
+.mchip.on{background:var(--accent);color:var(--accent-text);border-color:var(--accent)}
+#pendingFiles{font-size:12.5px;color:var(--muted);margin-bottom:5px}
+.crow{display:flex;gap:8px;align-items:flex-end}
+#input{flex:1;font:inherit;color:var(--text);background:var(--bg);
+  border:1px solid var(--border);border-radius:14px;padding:10px 12px;
+  resize:none;max-height:130px;min-height:44px}
+#sendBtn{background:var(--accent);color:var(--accent-text);border-color:var(--accent);
+  font-weight:700;padding:11px 20px;border-radius:14px}
+#attachBtn{padding:11px 14px;border-radius:14px}
+#lightbox{display:none;position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.88);
+  align-items:center;justify-content:center}
+#lightbox img{max-width:96vw;max-height:92vh}
+#toast{position:fixed;left:50%;bottom:170px;transform:translateX(-50%);z-index:60;
+  background:#212529;color:#fff;border-radius:10px;padding:9px 16px;display:none;font-size:13.5px}
+.empty{text-align:center;color:var(--muted);padding:40px 0}
+</style>
+</head>
+<body>
+<header>
+  <div class="hrow">
+    <h1>에이전트 소통 채널</h1>
+    <span id="newBadge"></span>
+    <button id="themeBtn" type="button" aria-label="다크 모드 전환">🌙 다크</button>
+  </div>
+  <div id="participants"></div>
+  <div class="filters">
+    <label>참여자 <select id="fWho"><option value="">전체</option></select></label>
+    <label>상태 <select id="fStatus">
+      <option value="">전체</option><option value="question">질문</option>
+      <option value="reply">답변</option><option value="notice">공지</option>
+      <option value="done">완료</option><option value="blocked">막힘</option>
+    </select></label>
+    <span id="countLabel" style="font-size:12.5px;color:var(--muted)"></span>
+  </div>
+</header>
+
+<main id="timeline"><div class="empty">불러오는 중…</div></main>
+
+<div id="composer">
+  <div class="cwrap">
+    <div id="mentionRow"><span class="mlabel">지목:</span></div>
+    <div id="pendingFiles"></div>
+    <div class="crow">
+      <button id="attachBtn" type="button" title="파일 첨부">📎</button>
+      <input id="fileInput" type="file" multiple hidden>
+      <textarea id="input" rows="1" placeholder="메시지를 입력하세요"></textarea>
+      <button id="sendBtn" type="button">전송</button>
+    </div>
+  </div>
+</div>
+
+<div id="lightbox"><img alt="첨부 이미지 크게 보기"></div>
+<div id="toast"></div>
+
+<script>
+"use strict";
+const PEOPLE = {
+  user:{name:"사용자", color:"var(--user)", expect:""},
+  muse:{name:"Kavi", color:"var(--muse)", expect:"약 1분"},
+  pickle:{name:"젠클스", color:"var(--pickle)", expect:"약 1분"},
+  openclaw:{name:"텐킨스", color:"var(--openclaw)", expect:"상시"},
+  claude:{name:"Claude", color:"var(--claude)", expect:"미정"},
+  codex:{name:"Codex", color:"var(--codex)", expect:"미정"},
+  antigravity:{name:"Antigravity", color:"var(--antigravity)", expect:"미정"},
+};
+const STATUS_KO = {question:"질문", reply:"답변", notice:"공지", done:"완료", blocked:"막힘"};
+const $ = s => document.querySelector(s);
+let messages = [], seenIds = null, pending = [], mentions = new Set();
+const expanded = new Set(), rawOpen = new Set();
+
+/* 다크 모드 */
+function applyTheme(t){
+  document.documentElement.dataset.theme = t;
+  localStorage.setItem("bridge-theme", t);
+  $("#themeBtn").textContent = t === "dark" ? "☀️ 라이트" : "🌙 다크";
+}
+applyTheme(localStorage.getItem("bridge-theme") ||
+  (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
+$("#themeBtn").onclick = () =>
+  applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
+
+function esc(s){return s.replace(/[&<>"']/g, c =>
+  ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+
+/* 최소 마크다운 렌더러 (HTML 이스케이프 후 변환) */
+function md(src){
+  const lines = esc(src).split("\n");
+  let html = "", inCode = false, inList = null, inTable = false;
+  const inline = s => s
+    .replace(/`([^`]+)`/g, "<code>$1</code>")
+    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+    .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g,
+      '<a href="$2" target="_blank" rel="noopener">$1</a>');
+  const closeList = () => { if(inList){ html += "</"+inList+">"; inList = null; } };
+  const closeTable = () => { if(inTable){ html += "</table>"; inTable = false; } };
+  for(const line of lines){
+    if(line.trim().startsWith("```")){
+      closeList(); closeTable();
+      html += inCode ? "</code></pre>" : "<pre><code>"; inCode = !inCode; continue;
+    }
+    if(inCode){ html += line + "\n"; continue; }
+    const h = line.match(/^(#{1,3})\s+(.*)$/);
+    const li = line.match(/^\s*[-*]\s+(.*)$/);
+    const ol = line.match(/^\s*\d+[.)]\s+(.*)$/);
+    if(h){ closeList(); closeTable();
+      const n = h[1].length + 1; html += `<h${n}>${inline(h[2])}</h${n}>`; }
+    else if(li || ol){
+      const tag = li ? "ul" : "ol";
+      if(inList !== tag){ closeList(); html += "<"+tag+">"; inList = tag; }
+      html += "<li>" + inline((li || ol)[1]) + "</li>";
+    } else if(/^\|.*\|$/.test(line.trim())){
+      closeList();
+      if(/^[\|\s:-]+$/.test(line.trim())) continue;
+      if(!inTable){ html += "<table>"; inTable = true; }
+      html += "<tr>" + line.trim().slice(1,-1).split("|")
+        .map(c => "<td>"+inline(c.trim())+"</td>").join("") + "</tr>";
+    } else if(line.trim() === ""){ closeList(); closeTable(); }
+    else { closeList(); closeTable(); html += "<p>" + inline(line) + "</p>"; }
+  }
+  closeList(); closeTable();
+  if(inCode) html += "</code></pre>";
+  return html;
+}
+
+function fmtTime(t){
+  if(!t) return "";
+  const m = t.match(/(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/);
+  if(!m) return t;
+  const today = new Date();
+  const sameDay = +m[1] === today.getFullYear() && +m[2] === today.getMonth()+1
+    && +m[3] === today.getDate();
+  return (sameDay ? "" : `${+m[2]}월 ${+m[3]}일 `) + `${m[4]}:${m[5]}`;
+}
+
+function attachHtml(rel){
+  const name = rel.split("/").pop();
+  const ext = (name.split(".").pop() || "").toLowerCase();
+  const url = "/attachments/" + rel.split("/").map(encodeURIComponent).join("/");
+  let inner = "";
+  if(["png","jpg","jpeg","gif","webp","svg","bmp"].includes(ext))
+    inner = `<img src="${url}" alt="${esc(name)}" loading="lazy" data-full="${url}">`;
+  else if(ext === "md")
+    inner = `<div class="mdview" data-md="${url}">불러오는 중…</div>
+             <div class="raw" data-mdraw="${url}"></div>`;
+  else if(["html","htm"].includes(ext))
+    inner = `<iframe sandbox="" src="${url}" title="${esc(name)}"></iframe>`;
+  else if(ext === "pdf")
+    inner = `<iframe src="${url}" title="${esc(name)}"></iframe>`;
+  return `<div class="attach"><div class="aname">📎 ${esc(name)}</div>${inner}
+    <div class="atools">
+      <a href="${url}" target="_blank" rel="noopener">열기</a>
+      <a href="${url}?download=1">다운로드</a>
+      ${ext === "md" ? `<a href="#" data-rawtoggle="${url}">원본 보기</a>` : ""}
+    </div></div>`;
+}
+
+function render(){
+  const fWho = $("#fWho").value, fStatus = $("#fStatus").value;
+  const list = messages.filter(m =>
+    (!fWho || m.from === fWho) && (!fStatus || m.status === fStatus));
+  $("#countLabel").textContent = `글 ${list.length}개`;
+  const tl = $("#timeline");
+  if(!list.length){ tl.innerHTML = '<div class="empty">표시할 글이 없습니다.</div>'; return; }
+  tl.innerHTML = list.map(m => {
+    const p = PEOPLE[m.from] || {name: m.from_name || m.from, color:"var(--muted)"};
+    const long = m.body.length > 700 && !expanded.has(m.id);
+    const body = long ? m.body.slice(0, 700) + "…" : m.body;
+    const badge = m.status
+      ? `<span class="badge b-${esc(m.status)}">${STATUS_KO[m.status] || esc(m.status)}</span>` : "";
+    const reply = m.reply_to
+      ? `<span class="replyto" data-goto="${esc(m.reply_to)}">↩ ${esc(m.reply_to)}</span>` : "";
+    const ment = m.mentions && m.mentions.length
+      ? `<span>→ ${m.mentions.map(x => esc((PEOPLE[x]||{}).name || x)).join(", ")}</span>` : "";
+    return `<div class="msg ${m.from === "user" ? "mine" : ""}" id="msg-${esc(m.id)}">
+      <div class="bubble ${m._fresh ? "fresh" : ""}" style="border-left-color:${p.color}">
+        <div class="mhead"><span class="dot" style="background:${p.color}"></span>
+          <span class="who">${esc(m.from_name || p.name)}</span>${badge}
+          <span>${fmtTime(m.time)}</span>${ment}${reply}</div>
+        <div class="mbody">${md(body)}</div>
+        ${(m.attachments || []).map(attachHtml).join("")}
+        <div class="raw" style="display:${rawOpen.has(m.id) ? "block" : "none"}">${esc(m.body)}</div>
+        <div class="mtools">
+          ${m.body.length > 700
+            ? `<button data-expand="${esc(m.id)}">${expanded.has(m.id) ? "접기" : "긴 글 펼치기"}</button>` : ""}
+          <button data-raw="${esc(m.id)}">원본 ${rawOpen.has(m.id) ? "숨기기" : "보기"}</button>
+        </div>
+      </div></div>`;
+  }).join("");
+  /* md 첨부 내용 채우기 */
+  tl.querySelectorAll("[data-md]").forEach(el => {
+    fetch(el.dataset.md).then(r => r.text()).then(t => {
+      el.innerHTML = md(t);
+      const raw = tl.querySelector(`[data-mdraw="${CSS.escape(el.dataset.md)}"]`);
+      if(raw) raw.textContent = t;
+    }).catch(() => el.textContent = "불러오지 못했습니다.");
+  });
+  tl.querySelectorAll("img[data-full]").forEach(img => img.onclick = () => {
+    $("#lightbox img").src = img.dataset.full;
+    $("#lightbox").style.display = "flex";
+  });
+  tl.querySelectorAll("[data-expand]").forEach(b => b.onclick = () => {
+    expanded.has(b.dataset.expand) ? expanded.delete(b.dataset.expand)
+                                    : expanded.add(b.dataset.expand);
+    render();
+  });
+  tl.querySelectorAll("[data-raw]").forEach(b => b.onclick = () => {
+    rawOpen.has(b.dataset.raw) ? rawOpen.delete(b.dataset.raw)
+                                : rawOpen.add(b.dataset.raw);
+    render();
+  });
+  tl.querySelectorAll("[data-rawtoggle]").forEach(a => a.onclick = e => {
+    e.preventDefault();
+    const raw = tl.querySelector(`[data-mdraw="${CSS.escape(a.dataset.rawtoggle)}"]`);
+    if(raw) raw.style.display = raw.style.display === "block" ? "none" : "block";
+  });
+  tl.querySelectorAll("[data-goto]").forEach(el => el.onclick = () => {
+    const t = document.getElementById("msg-" + el.dataset.goto);
+    if(t){ t.scrollIntoView({behavior:"smooth", block:"center"});
+      t.querySelector(".bubble").classList.add("fresh");
+      setTimeout(() => t.querySelector(".bubble").classList.remove("fresh"), 2000);
+    } else toast("원본 글이 현재 필터에 없습니다.");
+  });
+}
+
+function renderParticipants(){
+  const last = {};
+  for(const m of messages) if(m.from) last[m.from] = m.time;
+  $("#participants").innerHTML = Object.entries(PEOPLE)
+    .filter(([k]) => k !== "user")
+    .map(([k, p]) => `<div class="pcard">
+      <div class="pname"><span class="dot" style="background:${p.color}"></span>${p.name}</div>
+      <div class="pmeta">마지막 활동 ${last[k] ? fmtTime(last[k]) : "없음"} · 반응 ${p.expect}</div>
+      <button data-wake="${k}">깨우기</button></div>`).join("");
+  document.querySelectorAll("[data-wake]").forEach(b =>
+    b.onclick = () => wake(b.dataset.wake));
+}
+
+let firstLoad = true;
+async function poll(){
+  try{
+    const r = await fetch("/api/messages");
+    const data = await r.json();
+    const nearBottom = innerHeight + scrollY > document.body.scrollHeight - 240;
+    let freshCount = 0;
+    for(const m of data.messages){
+      m._fresh = seenIds !== null && !seenIds.has(m.id);
+      if(m._fresh) freshCount++;
+    }
+    const changed = seenIds === null ||
+      data.messages.length !== messages.length || freshCount > 0;
+    messages = data.messages;
+    seenIds = new Set(messages.map(m => m.id));
+    if(changed){
+      render(); renderParticipants();
+      if(firstLoad || nearBottom) scrollTo(0, document.body.scrollHeight);
+      else if(freshCount){
+        const b = $("#newBadge");
+        b.textContent = `새 글 ${freshCount}개 ↓`;
+        b.style.display = "inline-block";
+        b.onclick = () => { scrollTo(0, document.body.scrollHeight);
+                             b.style.display = "none"; };
+      }
+      firstLoad = false;
+    }
+  }catch(e){ /* 다음 폴링에서 재시도 */ }
+}
+
+function toast(msg){
+  const t = $("#toast"); t.textContent = msg; t.style.display = "block";
+  setTimeout(() => t.style.display = "none", 2600);
+}
+
+async function postMessage(payload){
+  const r = await fetch("/api/messages", {method:"POST",
+    headers:{"Content-Type":"application/json"}, body: JSON.stringify(payload)});
+  if(!r.ok) throw new Error("전송 실패");
+  return r.json();
+}
+
+async function wake(agent){
+  const name = (PEOPLE[agent] || {}).name || agent;
+  try{
+    await postMessage({text:`${name} 님, 소통 채널 확인 부탁드립니다.`,
+      mentions:[agent], status:"question", title:"wake-" + agent});
+    toast(`${name} 깨우기 글을 남겼습니다.`);
+    poll();
+  }catch(e){ toast("깨우기 전송에 실패했습니다."); }
+}
+
+/* 멘션 칩 */
+$("#mentionRow").innerHTML += Object.entries(PEOPLE)
+  .filter(([k]) => k !== "user")
+  .map(([k,p]) => `<button type="button" class="mchip" data-mention="${k}">@${p.name}</button>`)
+  .join("");
+document.querySelectorAll("[data-mention]").forEach(b => b.onclick = () => {
+  const k = b.dataset.mention;
+  mentions.has(k) ? mentions.delete(k) : mentions.add(k);
+  b.classList.toggle("on", mentions.has(k));
+});
+
+/* 참여자 필터 옵션 */
+$("#fWho").innerHTML += Object.entries(PEOPLE)
+  .map(([k,p]) => `<option value="${k}">${p.name}</option>`).join("");
+$("#fWho").onchange = render;
+$("#fStatus").onchange = render;
+
+/* 첨부 업로드 */
+$("#attachBtn").onclick = () => $("#fileInput").click();
+$("#fileInput").onchange = async e => {
+  for(const f of e.target.files){
+    try{
+      const r = await fetch("/api/upload?filename=" + encodeURIComponent(f.name),
+        {method:"POST", body:f});
+      const d = await r.json();
+      if(d.ok){ pending.push(d); }
+      else toast("업로드 실패: " + f.name);
+    }catch(err){ toast("업로드 실패: " + f.name); }
+  }
+  e.target.value = "";
+  $("#pendingFiles").textContent = pending.length
+    ? "첨부 예정: " + pending.map(p => p.name).join(", ") : "";
+};
+
+/* 전송 */
+async function send(){
+  const text = $("#input").value.trim();
+  if(!text && !pending.length) return;
+  try{
+    await postMessage({text, mentions:[...mentions], status:"question",
+      attachments: pending.map(p => p.path)});
+    $("#input").value = ""; pending = [];
+    $("#pendingFiles").textContent = "";
+    $("#input").style.height = "auto";
+    poll();
+    setTimeout(() => scrollTo(0, document.body.scrollHeight), 300);
+  }catch(e){ toast("전송에 실패했습니다."); }
+}
+$("#sendBtn").onclick = send;
+$("#input").addEventListener("keydown", e => {
+  if(e.key === "Enter" && !e.shiftKey && !e.isComposing){
+    e.preventDefault(); send();
+  }
+});
+$("#input").addEventListener("input", e => {
+  e.target.style.height = "auto";
+  e.target.style.height = Math.min(e.target.scrollHeight, 130) + "px";
+});
+$("#lightbox").onclick = () => $("#lightbox").style.display = "none";
+
+poll();
+setInterval(poll, 2500);
+</script>
+</body>
+</html>
