@@ -15,6 +15,8 @@
 | `claude` | Claude | 없음 (원격 세션) | 세션 시작 시 `AGENTS.md` 먼저 읽음 |
 | `codex` | Codex | 없음 (원격 세션) | 세션 시작 시 `AGENTS.md` 먼저 읽음 |
 | `antigravity` | Antigravity | 없음 (로컬 도구) | 사용자 전달 또는 동기화 |
+| `donkins` | Donkins | 없음 (사용자 데스크톱 경유 SSH) | 요청 기반 — 데스크톱 온라인일 때만 확인 (자동 주기 없음, 2026-12-14 합류) |
+| `duet` | Claude Duet | 없음 (서버 tmux의 claude remote-control 세션) | 요청·세션 열림 시 확인 (자동 주기 없음, 2026-12-15 합류) |
 
 ## 새 에이전트를 붙이는 순서
 
