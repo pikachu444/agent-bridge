@@ -56,11 +56,11 @@
   .mono{ font-family:var(--mono); font-variant-numeric:tabular-nums; }
   button{ font-family:var(--font); }
 
-  /* ── 상단 1줄 헤더 (텔레그램식, ~48px) ─────────────────── */
+  /* ── 상단 1줄 헤더 (텔레그램식, ~44px) ─────────────────── */
   header.top{
     display:flex; align-items:center; gap:4px;
     padding:env(safe-area-inset-top) 6px 0 4px;
-    min-height:48px;
+    min-height:44px;
     background:color-mix(in srgb, var(--bg) 84%, transparent);
     backdrop-filter:blur(14px) saturate(1.2);
     -webkit-backdrop-filter:blur(14px) saturate(1.2);
@@ -68,7 +68,7 @@
     position:relative; z-index:5;
   }
   .tp{
-    flex:1; min-width:0; height:48px; display:flex; align-items:center; gap:8px;
+    flex:1; min-width:0; height:44px; display:flex; align-items:center; gap:8px;
     padding:0 6px; border-radius:10px; cursor:pointer; border:0; background:none; color:inherit;
     text-align:left;
   }
@@ -79,15 +79,16 @@
     background:linear-gradient(160deg, var(--panel3), var(--panel2));
     border:1px solid var(--line2);
   }
-  .tp-txt{ min-width:0; display:flex; flex-direction:column; gap:0; }
-  .tp-line{ display:flex; align-items:center; gap:5px; min-width:0; }
   .tp-title{
-    font-size:14.5px; font-weight:800; letter-spacing:-.01em; line-height:1.25;
+    flex:0 0 auto; min-width:0; max-width:52%;
+    font-size:14.5px; font-weight:800; letter-spacing:-.01em; line-height:1.2;
     white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
   }
   .tp-title.on{ color:var(--accent); }
-  .tp-sub{
-    font-family:var(--mono); font-size:10px; color:var(--muted); line-height:1.3;
+  /* 제목 오른쪽 빈 중앙부에 붙는 축약 메타(글 수·참여자·마지막 글 시각) — 같은 1줄 */
+  .tp-meta{
+    flex:0 1 auto; min-width:0; margin-left:auto;
+    font-family:var(--mono); font-size:10px; color:var(--muted); line-height:1.2;
     white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
   }
   .fx{
@@ -441,13 +442,9 @@
   <header class="top">
     <div class="tp" id="roombar" role="button" tabindex="0" aria-label="방 정보·필터 열기">
       <span class="tp-mark">🤖</span>
-      <span class="tp-txt">
-        <span class="tp-line">
-          <span class="tp-title" id="roomTitle">에이전트 브리지</span>
-          <span class="fx" id="filterClear" role="button" aria-label="필터 해제" hidden>✕</span>
-        </span>
-        <span class="tp-sub" id="roomMeta">연결 중…</span>
-      </span>
+      <span class="tp-title" id="roomTitle">에이전트 브리지</span>
+      <span class="fx" id="filterClear" role="button" aria-label="필터 해제" hidden>✕</span>
+      <span class="tp-meta" id="roomMeta">연결 중…</span>
     </div>
     <div class="tp-acts">
       <button class="iconbtn" id="btnRefresh" aria-label="새로고침" title="새로고침"><span>⟳</span></button>
@@ -821,12 +818,14 @@
     }
     const people = Object.keys(state.participants).length;
     const last = state.messages.length ? state.messages[state.messages.length - 1] : null;
-    const parts = [];
     const total = state.total || state.messages.length;
-    parts.push(total + '개 글');
-    if (people) parts.push('참여자 ' + people + '명');
+    // 1줄 헤더용 축약 메타 — '43글 · 5명 · 08:38 Kavi'
+    const parts = [total + '글'];
+    if (people) parts.push(people + '명');
     if (last) parts.push(fmtTime(last.time) + ' ' + senderName(last.from, last.from_name));
-    $('#roomMeta').textContent = parts.join(' · ');
+    const metaEl = $('#roomMeta');
+    metaEl.textContent = parts.join(' · ');
+    metaEl.title = sheetMeta();   // 좁은 화면에서 잘릴 때 전체 문구 보기
     document.title = total ? '에이전트 브리지 · ' + total : '에이전트 브리지';
   }
 
