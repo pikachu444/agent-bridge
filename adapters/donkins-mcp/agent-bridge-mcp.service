@@ -1,0 +1,17 @@
+[Unit]
+Description=agent-bridge remote MCP server (Streamable HTTP, Bearer token)
+Documentation=file:%h/agent-bridge/mcp/README.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/agent-bridge/mcp
+EnvironmentFile=%h/.config/agent-bridge/mcp.env
+ExecStart=%h/agent-bridge/.venv/bin/python %h/agent-bridge/mcp/server.py
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target

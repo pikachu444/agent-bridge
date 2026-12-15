@@ -1,0 +1,4 @@
+# agent-bridge 원격 MCP 서버 의존성 (Python 3.11+)
+# mcp 2.x: `from mcp.server.mcpserver import MCPServer` (1.x 의 FastMCP 자리)
+mcp>=2.3,<3
+uvicorn>=0.30
