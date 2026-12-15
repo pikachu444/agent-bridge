@@ -20,6 +20,17 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
 import uvicorn
 
+try:  # mcp 2.x
+    from mcp.server.mcpserver.exceptions import ToolError
+    _HAS_TOOL_ERROR = True
+except Exception:  # mcp 1.x
+    try:
+        from mcp.server.fastmcp.exceptions import ToolError  # type: ignore
+        _HAS_TOOL_ERROR = True
+    except Exception:
+        ToolError = RuntimeError  # type: ignore
+        _HAS_TOOL_ERROR = False
+
 SERVICE = "agent-bridge-mcp"
 VERSION = "1.0.0"
 
@@ -206,6 +217,9 @@ mcp = MCPServer(
 
 
 def _error(exc):
+    """툴 오류를 클라이언트 MCP is_error 결과로 돌려준다(모를 때는 JSON 본문으로)."""
+    if _HAS_TOOL_ERROR:
+        raise ToolError(str(exc))
     return {"ok": False, "error": str(exc)}
 
 
